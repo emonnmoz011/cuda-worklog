@@ -25,10 +25,12 @@ __global__ void gemm_naive(const float* A, const float* B, float* C, int N)
 */
 
 
-#define BM 64    // tile height — rows of C per block
-#define BN 32    // tile width — cols of C per block
-#define BK 32    // tile depth — the k-step size
-#define TM 8     // outputs per thread
+#define BM 128    // tile height — rows of C per block
+#define BN 128    // tile width — cols of C per block
+#define BK 8    // tile depth — the k-step size
+#define TM 8     // rows per thread
+#define TN 8    // columns per thread
+
 
 
 ////// Shared Memory Tiling of Matrix Multiplication /////////
@@ -38,9 +40,9 @@ __global__ void gemm_1d(const float* A, const float* B, float* C, int N)
     __shared__ float sA[BM][BK];
     __shared__ float sB[BK][BN];
 
-    int threadCol = threadIdx.x % BN;
-    int threadRow = threadIdx.x / BN;
-    int firstRow  = threadRow * TM;
+    int threadCol = (threadIdx.x % (BN / TN)) * TN;   // 0,8,16,...,120
+    int threadRow = (threadIdx.x / (BN / TN)) * TM;   // 0,8,16,...,120
+    
 
     int aRow = threadIdx.x / BK;
     int aCol = threadIdx.x % BK;
@@ -51,16 +53,16 @@ __global__ void gemm_1d(const float* A, const float* B, float* C, int N)
     int blockRow = blockIdx.y * BM;
     int blockCol = blockIdx.x * BN;
 
-    float sums[TM] = {0.0f};
+    float sums[TM][TN] = {0.0f};
 
     for (int t = 0; t < N / BK; t++)
     {
-        for(int offset = 0; offset < BM; offset += 8)
+        for(int offset = 0; offset < BM; offset += 32)
         {
             sA[aRow + offset][aCol] = A[(blockRow + aRow + offset)*N + (t * BK + aCol)];
         }
 
-        for(int offset = 0; offset < BK; offset += 8)
+        for(int offset = 0; offset < BK; offset += 2)
         {
             sB[bRow + offset][bCol] = B[(t * BK + bRow + offset) * N + (blockCol + bCol)];
         }
@@ -71,18 +73,42 @@ __global__ void gemm_1d(const float* A, const float* B, float* C, int N)
 
         for (int k = 0; k < BK; k++)
         {
-            float bval = sB[k][threadCol];
+            float avals[TM];
+            float bvals[TN];
+            
             for (int i = 0; i < TM; i++)
-                sums[i] += sA[firstRow + i][k] * bval;
+            {
+                avals[i] = sA[threadRow + i][k];
+            }
+
+
+            for (int j = 0; j < TN; j++)
+            {
+                bvals[j] = sB[k][threadCol + j];
+            }
+
+            for (int i=0; i<TM; i++)
+            {
+                for(int j=0; j<TN; j++)
+                {
+                    sums[i][j] += avals[i] * bvals[j];
+                }
+            }
+
+                
         }
 
         __syncthreads();
     }
 
     for (int i=0; i<TM; i++)
-    {
-        C[(blockRow + firstRow + i) * N + blockCol + threadCol] = sums[i];
-    }
+        {
+            for (int j=0; j<TN; j++)
+            {
+                C[(blockRow + threadRow + i) * N + blockCol + threadCol + j] = sums[i][j];
+            }
+        }
+
 }
 
 
@@ -243,7 +269,7 @@ int main()
 
     
 
-    std::cout << "1D GEMM Throughput: " << gflops_1D <<"\n" ;
+    std::cout << "2D GEMM Throughput: " << gflops_1D <<"\n" ;
     std::cout << "cuBLAS Throughput: " << cublas_gflops<<"\n" ;
     
 
