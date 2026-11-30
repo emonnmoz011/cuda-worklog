@@ -37,17 +37,17 @@ __global__ void gemm_naive(const float* A, const float* B, float* C, int N)
 
 __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
 {
-    __shared__ float sA[BM][BK];
+    __shared__ float sA[BK][BM];
     __shared__ float sB[BK][BN];
 
     int threadCol = (threadIdx.x % (BN / TN)) * TN;   // 0,8,16,...,120
     int threadRow = (threadIdx.x / (BN / TN)) * TM;   // 0,8,16,...,120
     
 
-    int aRow = threadIdx.x / BK;
-    int aCol = threadIdx.x % BK;
-    int bRow = threadIdx.x / BN;
-    int bCol = threadIdx.x % BN;
+    int aRow = threadIdx.x / (BK/4);
+    int aCol = (threadIdx.x % (BK/4)) * 4;
+    int bRow = threadIdx.x / (BN / 4);
+    int bCol = (threadIdx.x % (BN/4)) * 4;
 
     // where this block's tile starts in the big matrices
     int blockRow = blockIdx.y * BM;
@@ -57,15 +57,21 @@ __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
 
     for (int t = 0; t < N / BK; t++)
     {
-        for(int offset = 0; offset < BM; offset += 32)
-        {
-            sA[aRow + offset][aCol] = A[(blockRow + aRow + offset)*N + (t * BK + aCol)];
-        }
+        // sA load — 256 threads, each loads 4 floats, covers all 128x8 in one pass
+        float4 tmpA = *reinterpret_cast<const float4*>(&A[(blockRow + aRow)*N + (t * BK + aCol)]);
 
-        for(int offset = 0; offset < BK; offset += 2)
-        {
-            sB[bRow + offset][bCol] = B[(t * BK + bRow + offset) * N + (blockCol + bCol)];
-        }
+        sA[aCol + 0][aRow] = tmpA.x;
+        sA[aCol + 1][aRow] = tmpA.y;
+        sA[aCol + 2][aRow] = tmpA.z;
+        sA[aCol + 3][aRow] = tmpA.w;
+
+
+        float4 tmpB = *reinterpret_cast<const float4*>(&B[(t * BK + bRow) * N + (blockCol + bCol)]);
+
+        sB[bRow][bCol + 0] = tmpB.x;
+        sB[bRow][bCol + 1] = tmpB.y;
+        sB[bRow][bCol + 2] = tmpB.z;
+        sB[bRow][bCol + 3] = tmpB.w;
 
         __syncthreads();
 
@@ -76,7 +82,7 @@ __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
             
             for (int i = 0; i < TM; i++)
             {
-                avals[i] = sA[threadRow + i][k];
+                avals[i] = sA[k][threadRow + i];
             }
 
 
