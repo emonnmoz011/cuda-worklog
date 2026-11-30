@@ -35,7 +35,7 @@ __global__ void gemm_naive(const float* A, const float* B, float* C, int N)
 
 ////// Shared Memory Tiling of Matrix Multiplication /////////
 
-__global__ void gemm_1d(const float* A, const float* B, float* C, int N)
+__global__ void gemm_2d(const float* A, const float* B, float* C, int N)
 {
     __shared__ float sA[BM][BK];
     __shared__ float sB[BK][BN];
@@ -67,8 +67,6 @@ __global__ void gemm_1d(const float* A, const float* B, float* C, int N)
             sB[bRow + offset][bCol] = B[(t * BK + bRow + offset) * N + (blockCol + bCol)];
         }
 
-        
-        // load sB — 4 iterations, step 8
         __syncthreads();
 
         for (int k = 0; k < BK; k++)
@@ -158,7 +156,7 @@ int main()
 
     for (int i=0; i<5; i++)
     {
-        gemm_1d<<<blocks, threads>>>(d_A, d_B, d_C, N);
+        gemm_2d<<<blocks, threads>>>(d_A, d_B, d_C, N);
     }
 
     CHECK_CUDA(cudaDeviceSynchronize());
@@ -166,7 +164,7 @@ int main()
 
     for (int i=0; i<20; i++)
     {
-        gemm_1d<<<blocks, threads>>>(d_A, d_B, d_C, N);
+        gemm_2d<<<blocks, threads>>>(d_A, d_B, d_C, N);
     }
 
     CHECK_CUDA(cudaGetLastError());
