@@ -86,3 +86,4 @@ global memory. At N = 2048 every element is fetched 2048 times.
 | 1D block tiling | 5,963 | 25.0 | +120%. Each thread computes 8 outputs in one column instead of 1, so one sB value is loaded and reused 8 times. 9 shared loads per 8 multiply-adds instead of 2 per 1. |
 | 2D block tiling | 11,379 | 48.3 | +91%. Each thread computes an 8x8 block of C instead of a column of 8. 16 shared loads feed 64 multiply-adds, 0.25 loads per math. |
 | vectorized loads + transposed sA | 14,390 | 60.2 | +26%. float4 loads for the global tile fetches, and sA stored transposed as [BK][BM] so the 8 avals per thread sit contiguous in shared memory. The transpose is where the gain came from — vectorizing the global loads alone was worth ~1%. |
+| + float4 shared reads | 15,326 | 64.2 | +6.5%. avals and bvals read as two float4 each instead of 8 scalar loads. ncu showed 83.9M shared load wavefronts against cuBLAS's 25.6M before this change — nvcc had not merged them on its own. |

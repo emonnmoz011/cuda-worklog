@@ -80,10 +80,17 @@ __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
             float avals[TM];
             float bvals[TN];
             
-            for (int i = 0; i < TM; i++)
-            {
-                avals[i] = sA[k][threadRow + i];
-            }
+        *reinterpret_cast<float4*>(&avals[0]) =
+            *reinterpret_cast<const float4*>(&sA[k][threadRow + 0]);
+            
+        *reinterpret_cast<float4*>(&avals[4]) =
+            *reinterpret_cast<const float4*>(&sA[k][threadRow + 4]);
+
+        *reinterpret_cast<float4*>(&bvals[0]) =
+            *reinterpret_cast<const float4*>(&sB[k][threadCol + 0]);
+            
+        *reinterpret_cast<float4*>(&bvals[4]) =
+            *reinterpret_cast<const float4*>(&sB[k][threadCol + 4]);
 
 
             for (int j = 0; j < TN; j++)
