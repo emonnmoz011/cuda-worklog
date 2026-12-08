@@ -26,10 +26,10 @@ __global__ void gemm_naive(const float* A, const float* B, float* C, int N)
 
 
 #define BM 128    // tile height — rows of C per block
-#define BN 128    // tile width — cols of C per block
+#define BN 256    // tile width — cols of C per block
 #define BK 8    // tile depth — the k-step size
 #define TM 8     // rows per thread
-#define TN 8    // columns per thread
+#define TN 16    // columns per thread
 
 
 
@@ -65,13 +65,16 @@ __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
         sA[aCol + 2][aRow] = tmpA.z;
         sA[aCol + 3][aRow] = tmpA.w;
 
+        for (int offset = 0; offset < BK; offset += 4)
+        {
+            float4 tmpB = *reinterpret_cast<const float4*>(&B[(t * BK + (bRow+offset)) * N + (blockCol + bCol)]);
 
-        float4 tmpB = *reinterpret_cast<const float4*>(&B[(t * BK + bRow) * N + (blockCol + bCol)]);
-
-        sB[bRow][bCol + 0] = tmpB.x;
-        sB[bRow][bCol + 1] = tmpB.y;
-        sB[bRow][bCol + 2] = tmpB.z;
-        sB[bRow][bCol + 3] = tmpB.w;
+            sB[bRow + offset][bCol + 0] = tmpB.x;
+            sB[bRow + offset][bCol + 1] = tmpB.y;
+            sB[bRow + offset][bCol + 2] = tmpB.z;
+            sB[bRow + offset][bCol + 3] = tmpB.w;
+        
+        }
 
         __syncthreads();
 
@@ -92,11 +95,12 @@ __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
         *reinterpret_cast<float4*>(&bvals[4]) =
             *reinterpret_cast<const float4*>(&sB[k][threadCol + 4]);
 
+        *reinterpret_cast<float4*>(&bvals[4]) =
+            *reinterpret_cast<const float4*>(&sB[k][threadCol + 8]);
 
-            for (int j = 0; j < TN; j++)
-            {
-                bvals[j] = sB[k][threadCol + j];
-            }
+        *reinterpret_cast<float4*>(&bvals[4]) =
+            *reinterpret_cast<const float4*>(&sB[k][threadCol + 12]);
+
 
             for (int i=0; i<TM; i++)
             {
