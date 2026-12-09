@@ -37,8 +37,8 @@ __global__ void gemm_naive(const float* A, const float* B, float* C, int N)
 
 __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
 {
-    __shared__ float sA[BK][BM];
-    __shared__ float sB[BK][BN];
+    __shared__ float sA[2][BK][BM];
+    __shared__ float sB[2][BK][BN];
 
     int threadCol = (threadIdx.x % (BN / TN)) * TN;   // 0,8,16,...,120
     int threadRow = (threadIdx.x / (BN / TN)) * TM;   // 0,8,16,...,120
@@ -54,29 +54,45 @@ __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
     int blockCol = blockIdx.x * BN;
 
     float sums[TM][TN] = {0.0f};
+    float4 tmpA = *reinterpret_cast<const float4*>(&A[(blockRow + aRow)*N + (0 * BK + aCol)]);
+
+    sA[0][aCol + 0][aRow] = tmpA.x;
+    sA[0][aCol + 1][aRow] = tmpA.y;
+    sA[0][aCol + 2][aRow] = tmpA.z;
+    sA[0][aCol + 3][aRow] = tmpA.w;
+
+    for (int offset = 0; offset < BK; offset += 4)
+    {
+        float4 tmpB = *reinterpret_cast<const float4*>(&B[(0 * BK + (bRow+offset)) * N + (blockCol + bCol)]);
+
+        sB[0][bRow + offset][bCol + 0] = tmpB.x;
+        sB[0][bRow + offset][bCol + 1] = tmpB.y;
+        sB[0][bRow + offset][bCol + 2] = tmpB.z;
+        sB[0][bRow + offset][bCol + 3] = tmpB.w;
+        
+    }
+
+    __syncthreads();
+
 
     for (int t = 0; t < N / BK; t++)
     {
+
+        int cur = t % 2;
+        int nxt = 1 - cur;
         // sA load — 256 threads, each loads 4 floats, covers all 128x8 in one pass
-        float4 tmpA = *reinterpret_cast<const float4*>(&A[(blockRow + aRow)*N + (t * BK + aCol)]);
+        float4 tmpA;
+        if((t+1) < N/BK) tmpA = *reinterpret_cast<const float4*>(&A[(blockRow + aRow)*N + ((t+1) * BK + aCol)]);
 
-        sA[aCol + 0][aRow] = tmpA.x;
-        sA[aCol + 1][aRow] = tmpA.y;
-        sA[aCol + 2][aRow] = tmpA.z;
-        sA[aCol + 3][aRow] = tmpA.w;
 
-        for (int offset = 0; offset < BK; offset += 4)
+        float4 tmpB0, tmpB1;
+
+        if ((t+1) < N/BK)
         {
-            float4 tmpB = *reinterpret_cast<const float4*>(&B[(t * BK + (bRow+offset)) * N + (blockCol + bCol)]);
-
-            sB[bRow + offset][bCol + 0] = tmpB.x;
-            sB[bRow + offset][bCol + 1] = tmpB.y;
-            sB[bRow + offset][bCol + 2] = tmpB.z;
-            sB[bRow + offset][bCol + 3] = tmpB.w;
-        
+            tmpB0 = *reinterpret_cast<const float4*>(&B[((t+1) * BK + bRow + 0) * N + (blockCol + bCol)]);
+            tmpB1 = *reinterpret_cast<const float4*>(&B[((t+1) * BK + bRow + 4) * N + (blockCol + bCol)]);
         }
 
-        __syncthreads();
 
         for (int k = 0; k < BK; k++)
         {
@@ -84,22 +100,22 @@ __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
             float bvals[TN];
             
         *reinterpret_cast<float4*>(&avals[0]) =
-            *reinterpret_cast<const float4*>(&sA[k][threadRow + 0]);
+            *reinterpret_cast<const float4*>(&sA[cur][k][threadRow + 0]);
             
         *reinterpret_cast<float4*>(&avals[4]) =
-            *reinterpret_cast<const float4*>(&sA[k][threadRow + 4]);
+            *reinterpret_cast<const float4*>(&sA[cur][k][threadRow + 4]);
 
         *reinterpret_cast<float4*>(&bvals[0]) =
-            *reinterpret_cast<const float4*>(&sB[k][threadCol + 0]);
+            *reinterpret_cast<const float4*>(&sB[cur][k][threadCol + 0]);
             
         *reinterpret_cast<float4*>(&bvals[4]) =
-            *reinterpret_cast<const float4*>(&sB[k][threadCol + 4]);
+            *reinterpret_cast<const float4*>(&sB[cur][k][threadCol + 4]);
 
-        *reinterpret_cast<float4*>(&bvals[4]) =
-            *reinterpret_cast<const float4*>(&sB[k][threadCol + 8]);
+        *reinterpret_cast<float4*>(&bvals[8]) =
+            *reinterpret_cast<const float4*>(&sB[cur][k][threadCol + 8]);
 
-        *reinterpret_cast<float4*>(&bvals[4]) =
-            *reinterpret_cast<const float4*>(&sB[k][threadCol + 12]);
+        *reinterpret_cast<float4*>(&bvals[12]) =
+            *reinterpret_cast<const float4*>(&sB[cur][k][threadCol + 12]);
 
 
             for (int i=0; i<TM; i++)
@@ -112,7 +128,24 @@ __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
 
                 
         }
+        if((t+1) < N/BK)
+        {
+            sA[nxt][aCol + 0][aRow] = tmpA.x;
+            sA[nxt][aCol + 1][aRow] = tmpA.y;
+            sA[nxt][aCol + 2][aRow] = tmpA.z;
+            sA[nxt][aCol + 3][aRow] = tmpA.w;
 
+            sB[nxt][bRow + 0][bCol + 0] = tmpB0.x;
+            sB[nxt][bRow + 0][bCol + 1] = tmpB0.y;
+            sB[nxt][bRow + 0][bCol + 2] = tmpB0.z;
+            sB[nxt][bRow + 0][bCol + 3] = tmpB0.w;
+
+            sB[nxt][bRow + 4][bCol + 0] = tmpB1.x;
+            sB[nxt][bRow + 4][bCol + 1] = tmpB1.y;
+            sB[nxt][bRow + 4][bCol + 2] = tmpB1.z;
+            sB[nxt][bRow + 4][bCol + 3] = tmpB1.w;
+
+        }    
         __syncthreads();
     }
 
