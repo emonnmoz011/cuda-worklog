@@ -95,10 +95,10 @@ __global__ void gemm_2d(const float* A, const float* B, float* C, int N)
         *reinterpret_cast<float4*>(&bvals[4]) =
             *reinterpret_cast<const float4*>(&sB[k][threadCol + 4]);
 
-        *reinterpret_cast<float4*>(&bvals[4]) =
+        *reinterpret_cast<float4*>(&bvals[8]) =
             *reinterpret_cast<const float4*>(&sB[k][threadCol + 8]);
 
-        *reinterpret_cast<float4*>(&bvals[4]) =
+        *reinterpret_cast<float4*>(&bvals[12]) =
             *reinterpret_cast<const float4*>(&sB[k][threadCol + 12]);
 
 
@@ -199,7 +199,7 @@ int main()
 ////////////////////////////////////////////////////////////////////////
 
 
-
+CHECK_CUDA(cudaMemcpy(h_C.data(), d_C, bytes, cudaMemcpyDeviceToHost));
 
 /////////////// Timing and Performance for cuBLAS///////////////////////
 
@@ -261,7 +261,7 @@ int main()
 
     double cublas_gflops = flops / (cublas_ms/1000.0) / 1e9;
 
-    CHECK_CUDA(cudaMemcpy(h_C.data(), d_C, bytes, cudaMemcpyDeviceToHost));
+    
 
     bool check=true;
 
