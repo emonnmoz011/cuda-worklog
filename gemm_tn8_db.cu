@@ -176,6 +176,7 @@ int main()
     std::vector<float> h_A(N*N);
     std::vector<float> h_B(N*N);
     std::vector<float> h_C(N*N);
+    std::vector<float> h_ref(N*N);
     
 
     for(int i=0; i<N * N; i++)
@@ -289,6 +290,8 @@ CHECK_CUDA(cudaMemcpy(h_C.data(), d_C, bytes, cudaMemcpyDeviceToHost));
 
     cublas_ms = cublas_ms / 20;
 
+    CHECK_CUDA(cudaMemcpy(h_ref.data(), d_C, bytes, cudaMemcpyDeviceToHost));
+
 /////////////////////////////////////////////////////////////////////////////
 
 
@@ -314,6 +317,13 @@ CHECK_CUDA(cudaMemcpy(h_C.data(), d_C, bytes, cudaMemcpyDeviceToHost));
 
             if(h_C[row * N + col] != expected) check=false;
         }
+    }
+
+    
+
+    for(int i=0; i<=(N*N -1); i++)
+    {
+        if(h_C[i] != h_ref[i]) check = false;
     }
 
     if(check) std::cout<<"Verification Passed\n";

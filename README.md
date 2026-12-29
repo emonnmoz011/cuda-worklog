@@ -88,6 +88,7 @@ so cuBLAS itself reaches 56% to 63% of peak.
 | wider block, TN=16 (`gemm.cu`) | 9,331 | 43.6 | Slower than TN=8. BM=128, BN=256, TM=8, TN=16. Uses 163 registers instead of 91, so only 1 block fits per SM instead of 2. |
 | TN=16 + double buffering (`gemm_db.cu`) | 10,755 | 50.2 | +15% over the TN=16 row, measured in alternating runs. The next tile is loaded while the current one is computed. 179 registers, still 1 block per SM. |
 | TN=16 + double buffering + `__launch_bounds__(256,2)` | 1,617 | 6.8 | -87%. Forcing 2 blocks per SM capped registers at 128 and caused 320 B of spills. |
+| **TN=8 + double buffering (`gemm_tn8_db.cu`)** | **16,394** | **76.6** | Best so far. +25% over `gemm_tn8.cu` in alternating runs. 123 registers, so 2 blocks still fit per SM. All 4,194,304 cells of C match cuBLAS. |
 
 **Correction (Dec 2026):** an earlier version of this table listed the TN=16 kernel at 17,156 GFLOPS (80.4%). That was wrong. The kernel had an indexing bug, and the check did not catch it because it was reading cuBLAS's output instead of mine. Both are fixed. The rows before "float4 shared reads" and the `__launch_bounds__` row have not been re-checked with the fixed check yet.
 
